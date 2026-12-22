@@ -214,6 +214,9 @@ pub struct EditorTheme {
     /// `ui_static/locales/`). The Node-RED editor calls `.map()` on this value, so it
     /// must be an array, exactly like upstream's `i18n.availableLanguages("editor")`.
     pub languages: Vec<String>,
+    /// `false` switches off the editor's welcome tours ("Welcome to Node-RED x.y").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tours: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -362,6 +365,7 @@ impl Default for EditorTheme {
             user_menu: false,
             login: ThemeLogin { image: None },
             languages,
+            tours: None,
         }
     }
 }
@@ -412,7 +416,7 @@ mod partial_web_config_tests {
     fn partial_web_table_keeps_defaults() {
         let cfg = config::Config::builder()
             .add_source(config::File::from_str(
-                "[web]\nhttpAdminRoot = \"/flows/\"\ntelemetryEnabled = false\n",
+                "[web]\nhttpAdminRoot = \"/flows/\"\ntelemetryEnabled = false\n[web.editorTheme]\ntours = false\n",
                 config::FileFormat::Toml,
             ))
             .build()
@@ -422,5 +426,6 @@ mod partial_web_config_tests {
         assert_eq!(s.telemetry_enabled, Some(false));
         assert_eq!(s.http_node_root, "/");
         assert!(!s.editor_theme.languages.is_empty());
+        assert_eq!(s.editor_theme.tours, Some(false));
     }
 }
