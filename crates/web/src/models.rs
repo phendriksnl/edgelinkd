@@ -190,6 +190,9 @@ pub struct RedSystemSettings {
     pub logging: LoggingConfig,
     #[serde(default)]
     pub libraries: Vec<LibraryEntry>,
+    /// Node-RED asks once whether it may check for updates when this is missing; `false` = don't ask, don't check.
+    #[serde(rename = "telemetryEnabled", default, skip_serializing_if = "Option::is_none")]
+    pub telemetry_enabled: Option<bool>,
 }
 
 /// Editor theme configuration
@@ -332,6 +335,7 @@ impl Default for RedSystemSettings {
             context: ContextConfig::default(),
             logging: LoggingConfig::default(),
             libraries: Vec::<LibraryEntry>::default(),
+            telemetry_enabled: None,
         }
     }
 }
@@ -376,11 +380,47 @@ impl Default for LoggingConfig {
 
 // Load WebServerArgs from config, fallback to default if not found
 impl RedSystemSettings {
+    /// The `[web]` table may set only some keys (for example `httpAdminRoot` or `telemetryEnabled`); the rest keeps
+    /// the defaults.
     pub fn load(cfg: &config::Config) -> edgelink_core::Result<Self> {
-        match cfg.get::<Self>("web") {
-            Ok(res) => Ok(res),
-            Err(config::ConfigError::NotFound(_)) => Ok(Self::default()),
-            Err(e) => Err(e.into()),
+        let mut base = serde_json::to_value(Self::default()).map_err(anyhow::Error::from)?;
+        match cfg.get::<serde_json::Value>("web") {
+            Ok(over) => merge_json(&mut base, over),
+            Err(config::ConfigError::NotFound(_)) => {}
+            Err(e) => return Err(e.into()),
         }
+        Ok(serde_json::from_value(base).map_err(anyhow::Error::from)?)
+    }
+}
+
+fn merge_json(base: &mut serde_json::Value, over: serde_json::Value) {
+    match (base, over) {
+        (serde_json::Value::Object(b), serde_json::Value::Object(o)) => {
+            for (k, v) in o {
+                merge_json(b.entry(k).or_insert(serde_json::Value::Null), v);
+            }
+        }
+        (b, o) => *b = o,
+    }
+}
+
+#[cfg(test)]
+mod partial_web_config_tests {
+    use super::*;
+
+    #[test]
+    fn partial_web_table_keeps_defaults() {
+        let cfg = config::Config::builder()
+            .add_source(config::File::from_str(
+                "[web]\nhttpAdminRoot = \"/flows/\"\ntelemetryEnabled = false\n",
+                config::FileFormat::Toml,
+            ))
+            .build()
+            .unwrap();
+        let s = RedSystemSettings::load(&cfg).unwrap();
+        assert_eq!(s.http_admin_root, "/flows/");
+        assert_eq!(s.telemetry_enabled, Some(false));
+        assert_eq!(s.http_node_root, "/");
+        assert!(!s.editor_theme.languages.is_empty());
     }
 }
